@@ -1,0 +1,114 @@
+name: Sync Tivoli Routes
+
+on:
+  schedule:
+    # Montags 07:00 UTC = 08:00 Uhr deutscher Winterzeit (Sommerzeit: 09:00 Uhr).
+    # GitHub kann geplante Läufe verzögern.
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+  # Manueller Import ohne API-Key: gespeicherte 8a.nu-Seite (HTML) nach
+  # data/import/ hochladen – der Workflow verarbeitet sie und löscht sie danach.
+  push:
+    branches: [main]
+    paths: ['data/import/**']
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-tivoli-routes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Run Tivoli route sync
+        shell: bash
+        env:
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+        run: |
+          set -o pipefail
+          ARGS=()
+          if [ "${{ github.event_name }}" = "push" ]; then
+            shopt -s nullglob nocaseglob
+            IMPORT_FILES=(data/import/*.html data/import/*.htm)
+            if [ ${#IMPORT_FILES[@]} -eq 0 ]; then
+              echo "Keine HTML-Datei in data/import/ gefunden." | tee sync-output.log
+              exit 0
+            fi
+            echo "Manueller Import aus: ${IMPORT_FILES[0]}"
+            ARGS=(--from-file "${IMPORT_FILES[0]}")
+          fi
+          node --import ./scripts/sync-tivoli-globals.mjs scripts/sync-tivoli-routes.mjs "${ARGS[@]}" | tee sync-output.log
+
+      - name: Show git status
+        run: git status --short
+
+      - name: Commit and push changes
+        run: |
+          git add README.md scripts/sync-tivoli-routes.mjs scripts/sync-tivoli-globals.mjs tivoli-routes-data.js data/latest-route-sync.json data/latest-route-sync.js data/snapshots/tivoli-routes-*.csv
+          # Verarbeitete Import-Dateien wieder entfernen.
+          if [ "${{ github.event_name }}" = "push" ] && [ -d data/import ]; then
+            git rm -r -q --ignore-unmatch data/import
+          fi
+
+          if git diff --cached --quiet; then
+            echo "No route changes detected."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync Tivoli routes"
+          git push
+
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo "## Tivoli route sync"
+            echo
+            echo '```text'
+            cat sync-output.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Ein fehlgeschlagener Sync soll nicht wochenlang unbemerkt bleiben:
+      # Bei Fehlern wird ein Issue angelegt bzw. kommentiert, nach dem nächsten
+      # erfolgreichen Lauf automatisch geschlossen.
+      - name: Report sync failure as issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Tivoli-Routen-Sync fehlgeschlagen"
+          ERROR_LINE=$(grep -m1 "Fehler:" sync-output.log 2>/dev/null || echo "Details im Workflow-Log.")
+          BODY=$(printf 'Der Sync vom %s ist fehlgeschlagen.\n\n```text\n%s\n```\n\nLog: %s' "$(date -u +%Y-%m-%d)" "$ERROR_LINE" "$RUN_URL")
+          NUMBER=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+
+      - name: Close sync failure issue after success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Tivoli-Routen-Sync fehlgeschlagen"
+          for NUMBER in $(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[].number'); do
+            gh issue close "$NUMBER" --comment "Sync läuft wieder erfolgreich."
+          done

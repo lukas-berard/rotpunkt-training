@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rotpunkt-Trainingskonzept</title>
+<script>
+(function () {
+  try {
+    const storedTheme = localStorage.getItem('jdavRotpunkt.theme');
+    const fallbackTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    const theme = storedTheme || fallbackTheme;
+    if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="styles.css?v=2.11.4">
+<script src="vendor/firebase/firebase-app-compat.js"></script>
+<script src="vendor/firebase/firebase-auth-compat.js"></script>
+<script src="vendor/firebase/firebase-firestore-compat.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="header-center">
+    <h1 class="header-title">Rotpunkt-Trainingskonzept</h1>
+    <div class="header-subtitle">Routenliste, Roadmap und Cloud-Sync</div>
+    <div class="header-actions">
+      <button id="theme-toggle" class="theme-switch" type="button" title="Darstellung umschalten" aria-label="Darstellung umschalten"></button>
+      <button id="settings-toggle" class="icon-btn" type="button" title="Einstellungen" aria-label="Einstellungen öffnen">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M10.33 3.49c.52-1.98 3.34-1.98 3.86 0a1.97 1.97 0 0 0 2.95 1.19c1.74-1.04 3.74.96 2.7 2.7a1.97 1.97 0 0 0 1.19 2.95c1.98.52 1.98 3.34 0 3.86a1.97 1.97 0 0 0-1.19 2.95c1.04 1.74-.96 3.74-2.7 2.7a1.97 1.97 0 0 0-2.95 1.19c-.52 1.98-3.34 1.98-3.86 0a1.97 1.97 0 0 0-2.95-1.19c-1.74 1.04-3.74-.96-2.7-2.7a1.97 1.97 0 0 0-1.19-2.95c-1.98-.52-1.98-3.34 0-3.86a1.97 1.97 0 0 0 1.19-2.95c-1.04-1.74.96-3.74 2.7-2.7a1.97 1.97 0 0 0 2.95-1.19Z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="12" cy="12" r="3.3" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+      </button>
+      <div id="auth-ui">
+        <button class="auth-signin-btn" type="button" data-auth-action="signin">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+          </svg>
+          Mit Google anmelden
+        </button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="tab-nav" aria-label="Navigation" role="tablist">
+  <button class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="tab-dashboard" data-tab-target="dashboard">Dashboard</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-status" data-tab-target="status">Status &amp; Statistik</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-konzept" data-tab-target="konzept">Konzept &amp; Begriffe</button>
+</nav>
+
+<section id="tab-dashboard" role="tabpanel" class="tab-panel active">
+  <div class="section">
+    <h2 class="section-title">Routenliste</h2>
+    <div class="route-toolbar">
+      <input id="route-search" type="search" placeholder="Nach Route, Grad, Linie oder Halle filtern">
+      <select id="route-status-filter">
+        <option value="all">Alle Stati</option>
+        <option value="open" selected>Noch offen</option>
+        <option value="toprope">Toprope</option>
+        <option value="flash">Flash</option>
+        <option value="rotpunkt">Rotpunkt</option>
+      </select>
+      <div id="route-grade-chips" class="grade-filter-shell" aria-label="Gradfilter"></div>
+    </div>
+    <div class="route-filter-bar">
+      <div class="filter-presets" id="filter-presets">
+        <button class="filter-preset-btn" data-preset="focus">Aktueller Fokus</button>
+        <button class="filter-preset-btn" data-preset="projects">Offene Projekte</button>
+        <button class="filter-preset-btn" data-preset="all">Alle anzeigen</button>
+      </div>
+      <div id="route-filter-meta" class="route-filter-meta"></div>
+    </div>
+    <div id="route-board" aria-live="polite"></div>
+    <div id="new-routes-section"></div>
+  </div>
+
+  <div class="section">
+    <h2 class="section-title">Zusatzroute</h2>
+    <details class="collapsible-section card">
+      <summary>
+        <strong>Zusatzroute anlegen</strong>
+        <span style="display:block; margin-top:4px; color:var(--gray-400);">Nur für neue oder spezielle Routen, die noch nicht in der Hallenliste auftauchen.</span>
+      </summary>
+      <div style="padding:0 18px 18px; border-top:1px solid var(--gray-100);">
+        <form id="route-log-form">
+          <div class="form-grid" style="margin-top:18px;">
+            <div class="field-group">
+              <label for="route-date">Datum</label>
+              <input id="route-date" name="date" type="date" required>
+            </div>
+            <div class="field-group">
+              <label for="route-grade">Grad</label>
+              <select id="route-grade" name="grade" required>
+                <option value="">Bitte wählen</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+                <option value="9">9</option>
+                <option value="10">10</option>
+                <option value="11">11</option>
+              </select>
+            </div>
+            <div class="field-group full-width">
+              <label for="route-name">Route</label>
+              <input id="route-name" name="name" type="text" placeholder="z. B. Grüne Kante" required>
+            </div>
+            <div class="field-group">
+              <label for="route-status">Aktueller Status</label>
+              <select id="route-status" name="status" required>
+                <option value="open">Noch offen / Projekt</option>
+                <option value="toprope">Toprope geschafft</option>
+                <option value="flash">Flash geschafft</option>
+                <option value="rotpunkt">Rotpunkt geschafft</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="route-location">Halle / Wand</label>
+              <input id="route-location" name="location" type="text" placeholder="optional">
+            </div>
+            <div class="field-group full-width">
+              <label for="route-notes">Notiz</label>
+              <textarea id="route-notes" name="notes" placeholder="z. B. harter Zug an kleiner Leiste, im 2. Versuch geklappt"></textarea>
+              <div class="field-help">Die importierten Hallenrouten kannst du oben direkt abhaken. Hier nur Ergänzungen eintragen.</div>
+            </div>
+          </div>
+          <div id="form-feedback" class="form-feedback" aria-live="polite"></div>
+          <div class="tracker-actions">
+            <button id="route-submit" type="submit" class="primary-btn" disabled>Route speichern</button>
+            <button type="reset" class="secondary-btn">Felder leeren</button>
+          </div>
+        </form>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section id="tab-status" role="tabpanel" class="tab-panel">
+  <div class="section">
+    <h2 class="section-title">Gradstatus &amp; Fortschritt</h2>
+    <div class="status-grid">
+      <details class="card status-card stats-details" open>
+        <summary class="status-card-header stats-details-summary">
+          <span class="stats-details-heading">
+            <span class="eyebrow">Gradstatus</span>
+            <span id="focus-grade-value" class="status-title">Noch kein Grad aktiv</span>
+            <span id="focus-grade-note" class="status-subtitle">Die Freischaltung richtet sich nach deinen abgehakten Hallenrouten.</span>
+          </span>
+          <span class="stats-details-summary-right">
+            <span id="unlock-pill" class="status-pill">Fokus aktiv</span>
+            <span class="stats-details-indicator" aria-hidden="true">▾</span>
+          </span>
+        </summary>
+
+        <div class="stats-details-body">
+          <div class="metric-grid">
+            <div class="metric-box">
+              <div class="metric-label">Noch offen</div>
+              <div id="metric-open-routes" class="metric-value">0</div>
+              <div class="metric-text" id="metric-open-text">Pflichtrouten im aktuellen Grad.</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Erledigt</div>
+              <div id="metric-done-routes" class="metric-value">0</div>
+              <div class="metric-text" id="metric-done-text">Abgehakte Pflichtrouten im aktuellen Grad.</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Nächster Schritt</div>
+              <div id="metric-next-grade" class="metric-value">–</div>
+              <div class="metric-text" id="unlock-message">Starte mit den offenen Routen deines Trainingsgrades.</div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="card stats-details" open>
+        <summary class="stats-details-summary">
+          <span class="stats-details-heading">
+            <span class="eyebrow">Fortschritt</span>
+            <span class="progress-card-title" id="overall-progress-label">Hallenliste wird geladen</span>
+          </span>
+          <span class="stats-details-indicator" aria-hidden="true">▾</span>
+        </summary>
+
+        <div class="stats-details-body">
+          <div class="progress-track" aria-hidden="true">
+            <div id="overall-progress-fill" class="progress-fill"></div>
+          </div>
+          <div id="overall-progress-hint" class="progress-meta">Starte mit dem ersten Grad deiner aktuellen Trainingsphase.</div>
+
+          <div style="margin-top:16px;">
+            <div class="eyebrow" id="roadmap-title">Roadmap 5–8</div>
+            <div class="roadmap-meta" id="roadmap-meta">Die Übersicht zeigt aktuellen Grad und die nächsten Schritte.</div>
+            <div id="roadmap-grid" class="roadmap-grid" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div id="status-stats-panel" aria-live="polite"></div>
+</section>
+
+<section id="tab-konzept" role="tabpanel" class="tab-panel">
+  <div class="section">
+    <h2 class="section-title">Grundprinzip</h2>
+    <div class="info-grid">
+      <div class="info-block block-green">
+        <strong>Freischalt-Prinzip</strong>
+        <p>Begonnen wird 2–3 Grade unter dem persönlichen Rotpunkt-Maximum. Ein Grad gilt als abgeschlossen, wenn alle möglichen Routen dieses Grads erledigt wurden.</p>
+      </div>
+      <div class="info-block block-yellow">
+        <strong>Sonderregel</strong>
+        <p>Sobald nur noch 2 Routen eines Grades fehlen, darf der nächste Grad bereits begonnen werden. Die offenen Routen werden parallel weiter probiert.</p>
+      </div>
+      <div class="info-block block-blue">
+        <strong>Abgeschlossene Grade</strong>
+        <p>Bereits erledigte Grade eignen sich ideal zum Aufwärmen oder für lockere Wiederholungen.</p>
+      </div>
+      <div class="info-block block-red">
+        <strong>Vorstieg-Fokus</strong>
+        <p>Wenn du nur Vorstieg-Routen anzeigst, werden nur die relevanten Linien für den Freischaltstatus berücksichtigt. Vorstieg-Pflichtseile: 18–34 und 47–56. Die Seile 51–56 hängen auf der Empore und zählen deshalb nur optional.</p>
+      </div>
+      <div class="info-block block-yellow info-block-wide">
+        <strong>Empore</strong>
+        <p>Routen auf der Empore sind optional: Sie stehen in einem eigenen Abschnitt und zählen nicht für die Freischaltung des nächsten Grades. In den Einstellungen lassen sie sich ganz ausblenden.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2 class="section-title">Trainingsablauf</h2>
+    <div class="info-block">
+      <ul>
+        <li>Mit dem aktuellen Trainingsgrad starten und alle machbaren Routen dieses Grads sammeln.</li>
+        <li>Offene Stellen oder Hänger notieren und in der nächsten Einheit erneut probieren.</li>
+        <li>Erst wenn ein Grad weitgehend erledigt ist, den nächsten Grad systematisch aufmachen.</li>
+        <li>Schwierige Projekt-Routen mehrfach ernsthaft versuchen statt nur kurz anzutesten.</li>
+      </ul>
+    </div>
+    <div class="info-block block-blue" style="margin-top:10px;">
+      <p><strong>Warum das Konzept funktioniert</strong></p>
+      <p>Das Rotpunkt-Trainingskonzept steigert die Belastung progressiv: Zu Beginn stehen viele leichtere Routen und Wiederholungen im Vordergrund. Die Intensität pro Route ist niedrig, dafür entstehen viele Klettermeter, saubere Bewegungen und Routine.</p>
+      <p>Mit jedem höheren Grad sinkt automatisch die Anzahl der Routen pro Einheit, während die Intensität pro Begehung steigt. Dadurch verschiebt sich das Training von hohem Volumen zu gezielter Qualität: mehr Fokus pro Versuch, längere Pausen, bessere Taktik und stärkere Reize für Kraft, Kraftausdauer und mentale Kontrolle.</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2 class="section-title">Sturztraining</h2>
+    <div class="info-block block-green">
+      <p><strong>Ziel:</strong> Sturzangst gezielt abbauen und Vorstieg als normalen Trainingsmodus verankern.</p>
+      <p>Die optimale Methode dafür ist das <strong>Reinspringen am Routenende</strong> – ohne den Umlenker zu klippen. Der kontrollierte, vorhersehbare Sturz vom oberen Routenende macht das Fallen zur Routine und baut nachhaltig Vertrauen auf. Das Sturztraining ist als fester Bestandteil jeder Trainingseinheit gedacht.</p>
+    </div>
+    <div class="info-block block-blue" style="margin-top:10px;">
+      <p><strong>Sturztraining beim Aufwärmen</strong></p>
+      <p>Auch beim Aufwärmen soll <em>mehrfach</em> eingesprungen werden. Empfohlen wird dabei die folgende Variante:</p>
+      <ul>
+        <li>Die sichernde Person gibt an, <em>wann</em> gesprungen werden soll – ohne Vorankündigung durch die kletternde Person.</li>
+        <li>Das trainiert Vertrauen ins Seil und in die Sicherung unabhängig vom eigenen Entschluss.</li>
+        <li><strong>Erst ab der 6. Zwischensicherung</strong> anwenden – darunter besteht Bodensturz- bzw. Kollisionsgefahr.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2 class="section-title">Begriffe</h2>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Rotpunkt <span class="gloss-en">Redpoint</span></div>
+      <div class="gloss-def">Freies Durchsteigen einer Route ohne Sturz, ohne Pause im Seil und ohne Entlastung an Zwischensicherungen.</div>
+    </div>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Vorstieg <span class="gloss-en">Lead</span></div>
+      <div class="gloss-def">Die kletternde Person clippt das Seil selbst in die Zwischensicherungen ein.</div>
+    </div>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Toprope <span class="gloss-en">Top Rope</span></div>
+      <div class="gloss-def">Das Seil läuft bereits von oben. Die Sturzhöhe ist deutlich geringer als im Vorstieg.</div>
+    </div>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Flash</div>
+      <div class="gloss-def">Die Route gelingt direkt im ersten Versuch mit Vorwissen oder Beobachtung.</div>
+    </div>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Hänger</div>
+      <div class="gloss-def">Eine Route wurde noch nicht frei durchgestiegen und bleibt weiter offen.</div>
+    </div>
+
+    <div class="gloss-item">
+      <div class="gloss-term">Mesozyklus</div>
+      <div class="gloss-def">Ein Trainingsblock über mehrere Wochen mit einem klaren Schwerpunkt.</div>
+    </div>
+  </div>
+</section>
+
+<div id="settings-modal" class="modal" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="settings-modal-title" class="modal-title">Einstellungen</h2>
+        <div class="modal-subtitle">Profil, Darstellung, Cloud-Status und sichere Verwaltungsaktionen.</div>
+      </div>
+      <button id="settings-close" type="button" class="modal-close" aria-label="Einstellungen schließen">✕</button>
+    </div>
+
+    <div class="settings-grid-modal">
+      <div class="settings-card">
+        <h3>Profil</h3>
+        <div class="settings-field">
+          <label for="settings-start-grade">Startgrad</label>
+          <select id="settings-start-grade">
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+          </select>
+        </div>
+        <div class="settings-field">
+          <label for="settings-redpoint-max-grade">Rotpunkt-Maximum</label>
+          <select id="settings-redpoint-max-grade">
+            <option value="5">5</option>
+            <option value="5+">5+</option>
+            <option value="6-">6-</option>
+            <option value="6">6</option>
+            <option value="6+">6+</option>
+            <option value="7-">7-</option>
+            <option value="7">7</option>
+            <option value="7+">7+</option>
+            <option value="8-">8-</option>
+            <option value="8">8</option>
+            <option value="8+">8+</option>
+            <option value="9-">9-</option>
+            <option value="9">9</option>
+          </select>
+          <div class="field-help">Gib das Rotpunkt-Maximum an, das durch Projektieren gerade so möglich ist. Die Roadmap endet maximal einen Hauptgrad darüber: 7 oder 7+ führt bis 8, nicht bis 9.</div>
+        </div>
+        <label class="toggle-row" for="settings-vorstieg-only">
+          <input id="settings-vorstieg-only" type="checkbox">
+          <div>
+            <strong>Nur Vorstieg-Routen anzeigen</strong>
+            <span>Es werden nur die relevanten Vorstiegslinien berücksichtigt. Pflichtseile: 18–34 und 47–56, davon sind 51–56 als Empore-Routen optional.</span>
+          </div>
+        </label>
+        <label class="toggle-row" for="settings-include-empore">
+          <input id="settings-include-empore" type="checkbox">
+          <div>
+            <strong>Routen auf der Empore einbeziehen</strong>
+            <span>Empore-Routen werden als optional angezeigt und zählen nicht für die Freischaltung des nächsten Grades (auch nicht die Vorstiegsseile 51–56). Ausgeschaltet werden sie komplett ausgeblendet.</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="settings-card">
+        <h3>Darstellung</h3>
+        <div class="settings-field">
+          <label for="settings-theme">Theme</label>
+          <select id="settings-theme">
+            <option value="light">Hell</option>
+            <option value="dark">Dunkel</option>
+          </select>
+        </div>
+        <p>Die Darstellung wird sofort übernommen und lokal gespeichert.</p>
+      </div>
+
+      <div class="settings-card">
+        <h3>Cloud-Status</h3>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Login</div>
+          <div id="settings-login-status" class="cloud-status-value">Nicht angemeldet</div>
+        </div>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Sync</div>
+          <div id="settings-sync-status" class="cloud-status-value">Nur lokal gespeichert</div>
+        </div>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Speicherstand</div>
+          <div id="settings-storage-status" class="cloud-status-value">–</div>
+        </div>
+        <div class="tracker-actions">
+          <button id="settings-cloud-save" type="button" class="secondary-btn" disabled>Jetzt in Konto speichern</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h3>Routen-Sync</h3>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Letzter Abgleich</div>
+          <div id="route-sync-last" class="cloud-status-value">–</div>
+        </div>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Automatisch</div>
+          <div class="cloud-status-value">Montags 8 Uhr</div>
+        </div>
+        <div class="cloud-status-line">
+          <div class="cloud-status-label">Zugang</div>
+          <div id="route-sync-token-state" class="cloud-status-value">Kein Token hinterlegt</div>
+        </div>
+        <div class="settings-field">
+          <label for="route-sync-token">GitHub-Token</label>
+          <input id="route-sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+          <div class="field-help">Fine-grained Token nur für das Repository „rotpunkt-training“ mit der Berechtigung „Actions: Read and write“. Wird nur in diesem Browser gespeichert.</div>
+        </div>
+        <div class="tracker-actions">
+          <button id="route-sync-trigger" type="button" class="secondary-btn" disabled>Routen jetzt aktualisieren</button>
+          <button id="route-sync-reload" type="button" class="secondary-btn" hidden>Seite neu laden</button>
+          <button id="route-sync-token-clear" type="button" class="secondary-btn" hidden>Token entfernen</button>
+        </div>
+        <div id="route-sync-status" class="form-feedback" role="status" aria-live="polite"></div>
+        <p class="route-sync-hint">Ohne Token: <a id="route-sync-github-link" href="#" target="_blank" rel="noreferrer noopener">Workflow auf GitHub öffnen ↗</a> und dort „Run workflow“ wählen.</p>
+      </div>
+
+      <div class="settings-card">
+        <h3>Version &amp; Verlauf</h3>
+        <p class="version-current">Aktuelle Version: <strong id="app-version-current">–</strong> · <span id="app-version-date"></span></p>
+        <ul class="version-list">
+          <li><span class="version-tag">v2.11.4</span> <span class="version-date">Dez 2026</span> Anzeige oben bleibt nach dem Speichern nicht mehr bei „Wird gespeichert …“ stehen</li>
+          <li><span class="version-tag">v2.11.3</span> <span class="version-date">Dez 2026</span> Umzug auf neue Adresse: Routen-Sync und Login-Hinweis verwenden den neuen Accountnamen</li>
+          <li><span class="version-tag">v2.11.2</span> <span class="version-date">Nov 2026</span> Geänderte Route bleibt trotz Filter „Noch offen“ sichtbar, bis der Filter gewechselt wird</li>
+          <li><span class="version-tag">v2.11.1</span> <span class="version-date">Nov 2026</span> Routenliste auf dem Handy als schlanke Liste: Route antippen, um Status und Versuche einzutragen · Status am farbigen Rand erkennbar</li>
+          <li><span class="version-tag">v2.11.0</span> <span class="version-date">Nov 2026</span> Routenliste auf dem Handy als Karten · Statuszahlen getrennt nach Pflicht und optional · französische Grade korrigiert · Kletter-Archiv wieder sichtbar · Cloud-Sync sicherer (keine Überschreibung nach Verbindungsfehler, weniger Datenverbrauch) · Abmelden mit Option, Daten vom Gerät zu entfernen · keine Verbindungen zu Google beim Seitenaufruf · neueste Routen zuerst · bessere Bedienung per Tastatur und Screenreader</li>
+          <li><span class="version-tag">v2.10.1</span> <span class="version-date">Nov 2026</span> Aufräumen: Archivierung abgebauter Routen ohne doppelte Ausführung · stabile IDs für Routen ohne Link · ungenutzter Code und alte Styles entfernt</li>
+          <li><span class="version-tag">v2.10.0</span> <span class="version-date">Nov 2026</span> Routen-Sync direkt aus den Einstellungen starten · Anzeige des letzten Abgleichs · automatischer Sync nur noch montags</li>
+          <li><span class="version-tag">v2.9.1</span> <span class="version-date">Nov 2026</span> Login führt lokalen Fortschritt mit der Cloud zusammen · Lesefehler überschreibt keine Cloud-Daten mehr · Dashboard aktualisiert sich sofort nach Statusänderung · Notizen bleiben beim Zählen erhalten · Rotpunkt/Flash für Zusatzrouten · Redirect-Login bei blockiertem Popup · Sync- und Speicherfehler werden angezeigt</li>
+          <li><span class="version-tag">v2.9.0</span> <span class="version-date">Nov 2026</span> Empore-Routen in den Einstellungen ein- oder ausblendbar · Empore-Routen sind optional und zählen nicht für die Grad-Freischaltung</li>
+          <li><span class="version-tag">v2.8.0</span> <span class="version-date">Apr 2026</span> Notizen pro Versuchs-Session · Escape schließt alle Modals · Filter-Presets zeigen aktiven Zustand</li>
+          <li><span class="version-tag">v2.7.0</span> <span class="version-date">Apr 2026</span> Formularvalidierung mit Live-Prüfung · Trend-Indikator in Statistik · Wand-Erfolgsrate · Filter-Presets · Schraubdatum aus Infospalte entfernt</li>
+          <li><span class="version-tag">v2.6.0</span> <span class="version-date">Apr 2026</span> Toast-Feedback nach Statusänderungen · Lade-Spinner auf Sync-Buttons · Bestätigungs-Dialog ersetzt window.prompt/confirm</li>
+          <li><span class="version-tag">v2.5.3</span> <span class="version-date">Apr 2026</span> Route-Links: Sync extrahiert VL-Links direkt aus 8a.nu-Daten; 500-Fehler durch falsches URL-Format behoben</li>
+          <li><span class="version-tag">v2.5.2</span> <span class="version-date">Apr 2026</span> Route-Links auf 8a.nu-Detailseiten umgestellt (zlaggables-Format)</li>
+          <li><span class="version-tag">v2.5.1</span> <span class="version-date">Apr 2026</span> Vertical-Life-Links im Browser repariert (kein Popup-Block mehr)</li>
+          <li><span class="version-tag">v2.5</span> <span class="version-date">Apr 2026</span> Trainingsliste: sortierbare + per Drag-and-Drop anordnbare Spalten, Spaltenmanager, neue Spalten (Versuche, Gesetzt am, Zuletzt aktiv) · Vertical-Life-Links öffnen App auf Mobilgeräten</li>
+          <li><span class="version-tag">v2.4</span> <span class="version-date">Apr 2026</span> Route update notifications with browser alerts and daily GitHub sync summary</li>
+          <li><span class="version-tag">v2.3</span> <span class="version-date">Apr 2026</span> Kletter-Archiv: abgebaute Routen bleiben erhalten · „Neu"-Badge für frisch geschraubte Routen</li>
+          <li><span class="version-tag">v2.2</span> <span class="version-date">Apr 2026</span> Trainingsliste überarbeitet: 5 Spalten, Sortierung nach Schraubdatum</li>
+          <li><span class="version-tag">v2.1</span> <span class="version-date">Apr 2026</span> Versuchs-Tracking mit Session-Logs und Statistik-Charts</li>
+          <li><span class="version-tag">v2.0</span> <span class="version-date">Apr 2026</span> App in Module aufgeteilt, Statistik-Tab hinzugefügt</li>
+          <li><span class="version-tag">v1.0</span> <span class="version-date">Apr 2026</span> Erste Version als einzelne HTML-Datei</li>
+        </ul>
+      </div>
+
+      <div class="settings-card">
+        <h3>Mesozyklus</h3>
+        <p>Aktueller Zyklus: <strong id="settings-cycle-label">1</strong></p>
+        <p>Nach 4–6 Wochen Training einen neuen Mesozyklus starten: Alle Routen werden auf „offen" zurückgesetzt, aber bisherige Begehungen und Versuche bleiben als Zyklushistorie erhalten und sind in der Routenliste weiterhin sichtbar.</p>
+        <div style="margin-top:12px;">
+          <button id="settings-new-cycle" type="button" class="secondary-btn">Neuen Mesozyklus starten</button>
+        </div>
+        <div id="settings-cycle-archive" class="cycle-archive-list"></div>
+      </div>
+
+      <div class="settings-card danger-zone">
+        <h3>Fortschritt zurücksetzen</h3>
+        <p>Der Reset wurde bewusst aus dem Dashboard entfernt, damit er nicht versehentlich ausgelöst wird.</p>
+        <p>Beim Zurücksetzen werden alle abgehakten Stati auf „offen" gesetzt. Zusatzrouten bleiben erhalten.</p>
+        <div class="danger-actions">
+          <button id="settings-reset-progress" type="button" class="danger-btn">Fortschritt zurücksetzen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="footer">
+  <span>Konzept: Andi · App: Lukas</span>
+  <span class="footer-version" id="footer-version"></span>
+</div>
+
+
+<div id="toast" class="toast" aria-live="polite" aria-atomic="true"></div>
+
+<div id="confirm-modal" class="modal" aria-hidden="true">
+  <div class="modal-card confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="confirm-body">
+      <h2 id="confirm-modal-title" class="confirm-title"></h2>
+      <p id="confirm-modal-body" class="confirm-text"></p>
+    </div>
+    <div class="confirm-actions">
+      <button id="confirm-cancel" type="button" class="secondary-btn">Abbrechen</button>
+      <button id="confirm-ok" type="button" class="danger-btn"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Routendaten ohne ?v=: werden vom Sync-Workflow unabhängig von der App-Version aktualisiert. -->
+<script src="tivoli-routes-data.js"></script>
+<script src="data/latest-route-sync.js"></script>
+<script src="config.js?v=2.11.4"></script>
+<script src="utils.js?v=2.11.4"></script>
+<script src="routes.js?v=2.11.4"></script>
+<script src="state.js?v=2.11.4"></script>
+<script src="storage.js?v=2.11.4"></script>
+<script src="auth.js?v=2.11.4"></script>
+<script src="stats.js?v=2.11.4"></script>
+<script src="ui.js?v=2.11.4"></script>
+<script src="route-sync.js?v=2.11.4"></script>
+<script src="app.js?v=2.11.4"></script>
+</body>
+</html>
