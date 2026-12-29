@@ -16,6 +16,7 @@
 - Keine gemischten Sammel-Änderungen in einem Commit.
 - **Keine Links zu Claude-Sitzungen** (`claude.ai/code/…`, auch nicht als `Claude-Session:`-Zeile) in Commit-Nachrichten, PR-Texten, Kommentaren oder Dateien. Das Repository ist öffentlich.
 - **Keine privaten E-Mail-Adressen** in Commits: für Lukas die GitHub-noreply-Adresse verwenden.
+- **Keine KI-Namen in Commits**: Commits laufen nur unter Lukas' Namen, ohne `Co-Authored-By`-Zeile für Claude, ChatGPT oder andere KI-Werkzeuge. Sonst erscheinen sie auf GitHub unter „Contributors“.
 
 ### Ausnahme: automatischer Tivoli-Sync
 
